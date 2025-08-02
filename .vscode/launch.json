@@ -8,8 +8,8 @@
       "args": [],
       "stopAtEntry": false,
       "externalConsole": false,
-      "cwd": "/home/xv6-labs-2023/user",
-      "program": "/home/xv6-labs-2023/user/build/Debug/outDebug",
+      "cwd": "/home/xv6-labs-2023/kernel",
+      "program": "/home/xv6-labs-2023/kernel/build/Debug/outDebug",
       "MIMode": "gdb",
       "miDebuggerPath": "gdb",
       "setupCommands": [
