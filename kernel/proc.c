@@ -5,6 +5,7 @@
 #include "spinlock.h"
 #include "proc.h"
 #include "defs.h"
+#include "sysinfo.h"
 
 struct cpu cpus[NCPU];
 
@@ -307,7 +308,7 @@ fork(void)
     if(p->ofile[i])
       np->ofile[i] = filedup(p->ofile[i]);
   np->cwd = idup(p->cwd);
-
+  np->mask = p->mask;
   safestrcpy(np->name, p->name, sizeof(p->name));
 
   pid = np->pid;
@@ -685,4 +686,46 @@ procdump(void)
     printf("%d %s %s", p->pid, state, p->name);
     printf("\n");
   }
+}
+
+// Trace
+int 
+trace(int mask)
+{
+  // Error checking
+  if (mask < 0) {
+    return -1;
+  }
+  struct proc *p = myproc();
+  p->mask = mask;
+  if (mask & (1 << 22)) {
+    // 这里单独处理，因为如果系统调用 trace 这一位 22 为 1，则说明我们也需要打印
+    printf("%d: syscall trace -> 0\n", p->pid);
+  }
+  return 0;
+}
+
+// Sysinfo
+int 
+sysinfo(struct sysinfo* info)
+{
+  int count = countPage();
+  info->freemem = count * PGSIZE; // Free memory in bytes
+  info->nproc = CountUnusedProc(); // Number of unused processes
+  return 0;
+}
+
+// Count unused-proc
+int 
+CountUnusedProc(void) 
+{
+  int count = 0;
+  struct proc *p;
+  
+  for(p = proc; p < &proc[NPROC]; p++) {
+    if (p->state != UNUSED) {
+      count++;
+    }
+  }
+  return count;
 }

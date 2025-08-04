@@ -116,6 +116,7 @@ sys_fstat(void)
   argaddr(1, &st);
   if(argfd(0, 0, &f) < 0)
     return -1;
+  // filestat 是用来获取 file 的元信息的
   return filestat(f, st);
 }
 

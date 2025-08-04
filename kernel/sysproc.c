@@ -5,6 +5,7 @@
 #include "memlayout.h"
 #include "spinlock.h"
 #include "proc.h"
+#include "sysinfo.h"
 
 uint64
 sys_exit(void)
@@ -90,4 +91,38 @@ sys_uptime(void)
   xticks = ticks;
   release(&tickslock);
   return xticks;
+}
+
+// trace system call
+uint64
+sys_trace(void)
+{
+  // get the fetch argument for the trace mask
+  int mask;
+
+  argint(0, &mask);
+  return trace(mask);
+}
+
+uint64
+sys_sysinfo(void)
+{
+  // 这里的目的是用来获取系统信息
+  // 我们这个系统调用只希望填充 sysinfo 结构体
+  uint64 addr;
+  struct sysinfo si;
+  argaddr(0, &addr);
+
+  if (sysinfo(&si) < 0) {
+    // 如果 sysinfo 返回错误，说明地址不合法
+    return -1;
+  }
+
+  // 进行 copy
+  if(copyout(myproc()->pagetable, addr, (char *)&si, sizeof(si)) < 0) {
+    // 如果 copyout 失败，说明用户空间地址不合法
+    return -1;
+  }
+
+  return 0;
 }

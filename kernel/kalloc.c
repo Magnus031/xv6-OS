@@ -13,7 +13,8 @@ void freerange(void *pa_start, void *pa_end);
 
 extern char end[]; // first address after kernel.
                    // defined by kernel.ld.
-
+// struct run 
+// 通常是一种内核用来管理空闲物理内存页的结构体
 struct run {
   struct run *next;
 };
@@ -79,4 +80,21 @@ kalloc(void)
   if(r)
     memset((char*)r, 5, PGSIZE); // fill with junk
   return (void*)r;
+}
+
+// Return the number of free memory bytes in the kernel's
+int
+countPage(void)
+{
+  int count = 0;
+  struct run *r;
+  // lock the memory;
+  acquire(&kmem.lock);
+  r = kmem.freelist;
+  while (r) {
+    count++;
+    r = r->next;
+  }
+  release(&kmem.lock);
+  return count;
 }

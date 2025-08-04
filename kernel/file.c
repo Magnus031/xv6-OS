@@ -88,12 +88,16 @@ int
 filestat(struct file *f, uint64 addr)
 {
   struct proc *p = myproc();
+  // 这个在栈上面声明的 st 是内核空间的一个 struct stat 结构体
   struct stat st;
   
   if(f->type == FD_INODE || f->type == FD_DEVICE){
+    // 这里进行一个锁的解耦
+    // 从内核空间中读取，并且将结果写入用户空间
     ilock(f->ip);
     stati(f->ip, &st);
     iunlock(f->ip);
+    // 安全拷贝到用户空间
     if(copyout(p->pagetable, addr, (char *)&st, sizeof(st)) < 0)
       return -1;
     return 0;
