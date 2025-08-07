@@ -7,7 +7,8 @@
 // The C programming Language, 2nd ed.  Section 8.7.
 
 typedef long Align;
-
+// 这里的 x 其实除了内存对齐以外，没有别的作用，我们在进行代码实现的时候
+// 可以直接忽略，因为这里 typedef long Align 只是为了让 Header 结构体的大小强制按照 8 个字节对齐。
 union header {
   struct {
     union header *ptr;
@@ -65,8 +66,9 @@ malloc(uint nbytes)
 {
   Header *p, *prevp;
   uint nunits;
-
+  // 计算需要的内存单元数
   nunits = (nbytes + sizeof(Header) - 1)/sizeof(Header) + 1;
+  // 如果 freep == 0 说明要初始化链表
   if((prevp = freep) == 0){
     base.s.ptr = freep = prevp = &base;
     base.s.size = 0;

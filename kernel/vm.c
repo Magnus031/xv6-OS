@@ -89,6 +89,7 @@ walk(pagetable_t pagetable, uint64 va, int alloc)
     panic("walk");
 
   for(int level = 2; level > 0; level--) {
+    // 这里可以看成 PX(level, va) 得到的是 index 
     pte_t *pte = &pagetable[PX(level, va)];
     if(*pte & PTE_V) {
       pagetable = (pagetable_t)PTE2PA(*pte);
@@ -449,3 +450,33 @@ copyinstr(pagetable_t pagetable, char *dst, uint64 srcva, uint64 max)
     return -1;
   }
 }
+
+#ifdef LAB_PGTBL
+//Recursively Print the pagetable to console.
+void
+vmprint(pagetable_t pagetable, int flag, int level)
+{
+  if (flag == 1) {
+    printf("page table %p\n", pagetable);
+    flag = -1;
+  }
+  // there are 2^9 = 512 PTEs in a page table.
+  for (int i = 0; i < 512; ++i) {
+    pte_t pte = pagetable[i];
+    if (pte & PTE_V) {
+      uint64 child = PTE2PA(pte);
+      for (int i = 0; i < level; ++i) {
+        if (i == 0) {
+          printf("..");
+        } else {
+          printf(" ..");
+        }
+      }
+      printf("%d: pte %p pa %p\n", i, pte, child);
+      if (level < 3) {
+        vmprint((pagetable_t)child, flag, level + 1);
+      }
+    }
+  }
+}
+#endif

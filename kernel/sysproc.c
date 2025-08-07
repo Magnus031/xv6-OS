@@ -71,11 +71,28 @@ sys_sleep(void)
 
 
 #ifdef LAB_PGTBL
-int
+uint64
 sys_pgaccess(void)
 {
-  // lab pgtbl: your code here.
-  return 0;
+  // 传入的三个参数
+  // void* start_va;
+  // int len;
+  // uint64 abits;
+  uint64 start_va;
+  int len;
+  uint64 abits;
+  
+  argaddr(0, &start_va);
+  argint(1, &len);
+  argaddr(2, &abits);
+  // 保证当前传入的参数合法
+  // unsigned int 32 bits;
+  if (len <= 0 || len > 32) {
+    return -1;
+  }
+
+  // 直接进行页表访问
+  return pgaccess((void*)start_va, len, (void*)abits);
 }
 #endif
 

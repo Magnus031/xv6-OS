@@ -29,6 +29,8 @@ struct spinlock wait_lock;
 // Allocate a page for each process's kernel stack.
 // Map it high in memory, followed by an invalid
 // guard page.
+// 对于每个进程来说，都存在 kernel stack;
+// 我们在 PHYSTOP 和 MAXVA 之间进行统一的地址映射;
 void
 proc_mapstacks(pagetable_t kpgtbl)
 {
@@ -122,6 +124,7 @@ allocproc(void)
   return 0;
 
 found:
+  // 值得注意的是，这里的 pid 是存在 kernel 中的; 
   p->pid = allocpid();
   p->state = USED;
 
@@ -131,6 +134,16 @@ found:
     release(&p->lock);
     return 0;
   }
+
+#ifdef LAB_PGTBL
+  // LAB PTL Allocate a usyscall page.
+  if ((p->usyscall = (struct usyscall *)kalloc()) == 0) {
+    freeproc(p);
+    release(&p->lock);
+    return 0;
+  }
+  p->usyscall->pid = p->pid;
+#endif
 
   // An empty user page table.
   p->pagetable = proc_pagetable(p);
@@ -158,6 +171,10 @@ freeproc(struct proc *p)
   if(p->trapframe)
     kfree((void*)p->trapframe);
   p->trapframe = 0;
+#ifdef LAB_PGTBL
+  if(p->usyscall)
+    kfree((void*)p->usyscall);
+#endif
   if(p->pagetable)
     proc_freepagetable(p->pagetable, p->sz);
   p->pagetable = 0;
@@ -172,7 +189,7 @@ freeproc(struct proc *p)
 }
 
 // Create a user page table for a given process, with no user memory,
-// but with trampoline and trapframe pages.
+// but with trampoline and trapframe pages and usyscall page if LAB_PGTBL.
 pagetable_t
 proc_pagetable(struct proc *p)
 {
@@ -202,6 +219,18 @@ proc_pagetable(struct proc *p)
     return 0;
   }
 
+#ifdef LAB_PGTBL
+  // map the usyscall page just below the trapframe page, for
+  // we can only read the usyscall page from the kernel and user_space
+  if(mappages(pagetable, USYSCALL, PGSIZE,
+              (uint64)(p->usyscall), PTE_R | PTE_U) < 0){
+    uvmunmap(pagetable, TRAPFRAME, 1, 0);
+    uvmunmap(pagetable, TRAMPOLINE, 1, 0);
+    uvmfree(pagetable, 0);
+    return 0;
+  }
+#endif
+
   return pagetable;
 }
 
@@ -212,6 +241,9 @@ proc_freepagetable(pagetable_t pagetable, uint64 sz)
 {
   uvmunmap(pagetable, TRAMPOLINE, 1, 0);
   uvmunmap(pagetable, TRAPFRAME, 1, 0);
+#ifdef LAB_PGTBL
+  uvmunmap(pagetable, USYSCALL, 1, 0);
+#endif
   uvmfree(pagetable, sz);
 }
 
@@ -686,3 +718,38 @@ procdump(void)
     printf("\n");
   }
 }
+
+#ifdef LAB_PGTBL
+int
+pgaccess(void *base, int len, void *mask)
+{
+  struct proc *p = myproc();
+  pagetable_t pagetable = p -> pagetable;
+  char local_mask[4]; // 默认不超过 32个页;
+
+  memset(local_mask, 0, sizeof(local_mask));
+
+  for (int i = 0; i < len; ++i) {
+    uint64 va = (uint64)base + (uint64)(i * PGSIZE);
+    if (va > MAXVA) {
+      printf("[ERROR] exceed MAXVA in pgaccess\n");
+      return -1;
+    }
+    pte_t *pte = walk(pagetable, va, 0);
+    if (pte != 0 && (*pte & PTE_V)) {
+      if (*pte & PTE_A) {
+        // If the PTE_A bit is set, clear it and set the corresponding bit in mask.
+        *pte &= ~PTE_A;
+        local_mask[i/8] |= (1 << (i % 8));
+      } 
+    }
+  }
+
+  if(copyout(pagetable, (uint64)mask, local_mask, sizeof(local_mask)) < 0) {
+    printf("[ERROR] copyout failed in pgaccess\n");
+    return -1;
+  }
+
+  return 0;
+}
+#endif
