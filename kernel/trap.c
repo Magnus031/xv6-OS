@@ -67,6 +67,25 @@ usertrap(void)
     syscall();
   } else if((which_dev = devintr()) != 0){
     // ok
+    if (which_dev == 2) {
+      // timer interrupt
+      if (p->alarm_ticks > 0) {
+        p->ticks_consumed ++;
+        if (p->ticks_consumed >= p->alarm_ticks) {
+          if (p->ori_trapframe == 0) {
+            // alloc for the space;
+            if ((p->ori_trapframe = (struct trapframe *)kalloc())==0) {
+              setkilled(p);
+            }
+            // save the original trapframe;
+            memmove(p->ori_trapframe, p->trapframe, sizeof(struct trapframe));
+            p->trapframe->epc = p->alarm_handler; // set the epc to the alarm handler;
+            p->ticks_consumed = 0;
+            // printf("[usertrap]Test: the a0 is : %p\n", p->trapframe->a0);
+          }
+        }
+      }
+    }
   } else {
     printf("usertrap(): unexpected scause %p pid=%d\n", r_scause(), p->pid);
     printf("            sepc=%p stval=%p\n", r_sepc(), r_stval());
@@ -77,7 +96,7 @@ usertrap(void)
     exit(-1);
 
   // give up the CPU if this is a timer interrupt.
-  if(which_dev == 2)
+  if(which_dev == 2) 
     yield();
 
   usertrapret();

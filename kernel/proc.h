@@ -104,4 +104,12 @@ struct proc {
   struct file *ofile[NOFILE];  // Open files
   struct inode *cwd;           // Current directory
   char name[16];               // Process name (debugging)
+
+  // sigalarm.c
+  int alarm_ticks;             // Number of ticks until the next alarm
+  uint64 alarm_handler;        // Address of the signal handler
+  int ticks_consumed;          // Number of ticks consumed by the handler
+  struct trapframe *ori_trapframe; // Original trapframe for sigreturn
+                                   // 用来保存现场，等 sigreturn 恢复现场
+                                   // 本质上其实也有点像上下文切换，只不过是从 kernel 切换成 user space;
 };

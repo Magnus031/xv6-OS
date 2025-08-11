@@ -71,7 +71,7 @@ uservec:
 	# save the user a0 in p->trapframe->a0
         csrr t0, sscratch
         sd t0, 112(a0)
-
+        # p->trapfram->kernel_sp 是在 usertrapret() 中设置的
         # initialize kernel stack pointer, from p->trapframe->kernel_sp
         ld sp, 8(a0)
 

@@ -80,6 +80,8 @@ int             pipewrite(struct pipe*, uint64, int);
 void            printf(char*, ...);
 void            panic(char*) __attribute__((noreturn));
 void            printfinit(void);
+void            backtrace(void);
+const char*     findsymbol(uint64 address);
 
 // proc.c
 int             cpuid(void);

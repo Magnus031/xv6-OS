@@ -146,6 +146,11 @@ found:
   p->context.ra = (uint64)forkret;
   p->context.sp = p->kstack + PGSIZE;
 
+  // Initialize the consumed ticks for the process.
+  p->ticks_consumed = 0;
+  p->alarm_ticks = 0;
+  p->alarm_handler = 0;
+  p->ori_trapframe = 0; // Initialize to 0, will be set later in sigreturn
   return p;
 }
 

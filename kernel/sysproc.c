@@ -59,6 +59,7 @@ sys_sleep(void)
     n = 0;
   acquire(&tickslock);
   ticks0 = ticks;
+  backtrace();
   while(ticks - ticks0 < n){
     if(killed(myproc())){
       release(&tickslock);
@@ -90,4 +91,46 @@ sys_uptime(void)
   xticks = ticks;
   release(&tickslock);
   return xticks;
+}
+
+// TODO 现在的 sigreturn 默认 return 0;
+uint64
+sys_sigreturn(void)
+{
+  struct proc *p = myproc();
+  // 恢复原来的 trapframe;
+  // 需要进行 memmove;
+#if DEBUG
+  printf("[DEBUG] p->trapframe->a0 : %p\n", p->trapframe->a0);
+  printf("[DEBUG] p->ori_trapframe->a0 : %p\n", p->ori_trapframe->a0);
+#endif
+  memmove(p->trapframe, p->ori_trapframe, sizeof(struct trapframe));
+  // printf("Test: the a0 is : %p\n", p->trapframe->a0);
+  kfree((void*)p->ori_trapframe);
+  p->ori_trapframe = 0;
+  return p->trapframe->a0; // 返回 a0 的值;
+}
+
+uint64
+sys_sigalarm(void)
+{
+  struct proc *p = myproc();
+
+  // restore 2 个参数;
+  int ticks;
+  uint64 handler;
+
+  argint(0, &ticks);
+  argaddr(1, &handler);
+
+  if (ticks < 0 || handler > MAXVA) {
+    printf("sys_sigalarm: invalid ticks %d or handler %p\n", ticks, handler);
+    exit(1);
+  }
+
+  // initialization;
+  p->alarm_ticks = ticks;
+  p->alarm_handler = handler;
+  p->ticks_consumed = 0;
+  return 0;
 }

@@ -14,6 +14,8 @@
 #include "riscv.h"
 #include "defs.h"
 #include "proc.h"
+#include "kernel_symbol.h"
+
 
 volatile int panicked = 0;
 
@@ -132,4 +134,51 @@ printfinit(void)
 {
   initlock(&pr.lock, "pr");
   pr.locking = 1;
+}
+
+void
+backtrace(void) {
+  printf("backtrace:\n");
+
+  uint64 fp = r_fp();
+  while (fp!=0 && fp < PGROUNDDOWN(fp) + 4096 && fp > PGROUNDDOWN(fp)) {
+    uint64 ra_address = *(uint64 *)(fp - 8);
+
+    const char* function_name = findsymbol(ra_address);
+    int len = strlen(function_name);
+    if (strncmp(function_name , "<unknown>", len) == 0) {
+      printf("ERROR: Cannot find symbol for address %p\n", ra_address);
+      exit(1);
+    }
+    printf("The function name is %s, the address is : %p\n", function_name, ra_address);
+    fp = *(uint64 *)(fp - 16);
+  }
+}
+
+// Find the symbol for a given address.
+const char* findsymbol(uint64 address) {
+    if (num_symbols == 0) {
+       printf("ERROR There is not exist any symbols\n");
+       return "no symbols";
+    } 
+    int left = 0;
+    int right = num_symbols - 1;
+    int result_index = -1;
+    
+    while (left <= right) {
+      int mid = (left + right) / 2;
+      
+      if (kernel_symbols[mid].address <= address) {
+        result_index = mid;
+        left = mid + 1; // search in the right half
+      } else {
+        right = mid - 1; // search in the left half
+      }
+    }
+
+    if (result_index != -1) {
+      return kernel_symbols[result_index].name;
+    }
+
+    return "<unknown>";
 }
