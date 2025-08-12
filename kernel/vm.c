@@ -20,29 +20,21 @@ pagetable_t
 kvmmake(void)
 {
   pagetable_t kpgtbl;
-
   kpgtbl = (pagetable_t) kalloc();
   memset(kpgtbl, 0, PGSIZE);
-
   // uart registers
   kvmmap(kpgtbl, UART0, UART0, PGSIZE, PTE_R | PTE_W);
-
   // virtio mmio disk interface
   kvmmap(kpgtbl, VIRTIO0, VIRTIO0, PGSIZE, PTE_R | PTE_W);
-
   // PLIC
   kvmmap(kpgtbl, PLIC, PLIC, 0x400000, PTE_R | PTE_W);
-
   // map kernel text executable and read-only.
   kvmmap(kpgtbl, KERNBASE, KERNBASE, (uint64)etext-KERNBASE, PTE_R | PTE_X);
-
   // map kernel data and the physical RAM we'll make use of.
   kvmmap(kpgtbl, (uint64)etext, (uint64)etext, PHYSTOP-(uint64)etext, PTE_R | PTE_W);
-
   // map the trampoline for trap entry/exit to
   // the highest virtual address in the kernel.
   kvmmap(kpgtbl, TRAMPOLINE, (uint64)trampoline, PGSIZE, PTE_R | PTE_X);
-
   // allocate and map a kernel stack for each process.
   proc_mapstacks(kpgtbl);
   
@@ -124,6 +116,51 @@ walkaddr(pagetable_t pagetable, uint64 va)
   pa = PTE2PA(*pte);
   return pa;
 }
+
+// 返回的是修改之后的物理地址;
+uint64
+walkaddrcow(pagetable_t pagetable, uint64 va) 
+{
+  pte_t *pte;
+  uint64 pa;
+  char* mem;
+  if(va >= MAXVA)
+    return 0;
+
+  pte = walk(pagetable, va, 0);
+  if(pte == 0)
+    return 0;
+  if((*pte & PTE_V) == 0)
+    return 0;
+  if((*pte & PTE_U) == 0)
+    return 0;
+
+  pa = PTE2PA(*pte);
+  
+  if ((*pte & PTE_W) == 0) {
+    if ((*pte & PTE_COW) == 0) {
+      // 说明不是 COW 页;
+      return 0; // 直接报错，我们访问了只读页;
+    }
+    // 我们需要开辟新的地址;
+    if ((mem = kalloc())==0) {
+      return 0;
+    }
+    memmove(mem, (char*)pa, PGSIZE);
+    uint64 flags = (PTE_FLAGS(*pte) & (~PTE_COW)) | PTE_W;
+    uvmunmap(pagetable, PGROUNDDOWN(va), 1, 1); // 删除原来的映射;
+
+    if (mappages(pagetable, PGROUNDDOWN(va), PGSIZE, (uint64)mem, flags) != 0) {
+      kfree(mem); // 分配失败，释放新分配的内存;
+      return 0; // 分配失败;
+    }
+
+    return (uint64)mem; // 返回新分配的物理页地址;
+  } 
+  // 默认功能不能变;
+  return pa;
+}
+
 
 // add a mapping to the kernel page table.
 // only used when booting.
@@ -309,34 +346,51 @@ uvmfree(pagetable_t pagetable, uint64 sz)
 // physical memory.
 // returns 0 on success, -1 on failure.
 // frees any allocated pages on failure.
+// modify version. we don't need to allocate and copy
 int
 uvmcopy(pagetable_t old, pagetable_t new, uint64 sz)
 {
   pte_t *pte;
   uint64 pa, i;
   uint flags;
-  char *mem;
+  // char *mem;
 
-  for(i = 0; i < sz; i += PGSIZE){
+  for (i = 0; i < sz; i += PGSIZE) {
     if((pte = walk(old, i, 0)) == 0)
       panic("uvmcopy: pte should exist");
     if((*pte & PTE_V) == 0)
       panic("uvmcopy: page not present");
+    
+    if (*pte & PTE_W) {
+      // we need to do cow copy
+      *pte &= ~PTE_W; // clear write bit
+      *pte |= PTE_COW; // set COW bit
+    }
+    
     pa = PTE2PA(*pte);
     flags = PTE_FLAGS(*pte);
-    if((mem = kalloc()) == 0)
-      goto err;
-    memmove(mem, (char*)pa, PGSIZE);
-    if(mappages(new, i, PGSIZE, (uint64)mem, flags) != 0){
-      kfree(mem);
-      goto err;
+    
+    if (mappages(new, i, PGSIZE, (uint64)pa, flags) != 0) {
+      panic("uvmcopy: mappages failed");
+      uvmunmap(new, 0, i / PGSIZE, 1);
+      return -1;
     }
+    
+    increase(pa); // increase reference count for the page
+    
+    // if((mem = kalloc()) == 0)
+    //   goto err;
+    // memmove(mem, (char*)pa, PGSIZE);
+    // if(mappages(new, i, PGSIZE, (uint64)mem, flags) != 0){
+    //   kfree(mem);
+    //   goto err;
+    // }
   }
   return 0;
 
- err:
-  uvmunmap(new, 0, i / PGSIZE, 1);
-  return -1;
+//  err:
+//   uvmunmap(new, 0, i / PGSIZE, 1);
+//   return -1;
 }
 
 // mark a PTE invalid for user access.
@@ -365,11 +419,17 @@ copyout(pagetable_t pagetable, uint64 dstva, char *src, uint64 len)
     va0 = PGROUNDDOWN(dstva);
     if(va0 >= MAXVA)
       return -1;
-    pte = walk(pagetable, va0, 0);
-    if(pte == 0 || (*pte & PTE_V) == 0 || (*pte & PTE_U) == 0 ||
-       (*pte & PTE_W) == 0)
+    
+    pa0 = walkaddr(pagetable, va0);
+    if (pa0 == 0)
       return -1;
-    pa0 = PTE2PA(*pte);
+    pte = walk(pagetable, va0, 0);
+    if (*pte & PTE_COW) {
+      if ((pa0 = (uint64)walkaddrcow(pagetable, va0)) == 0) {
+        return -1; // COW failed
+      }
+    }
+    
     n = PGSIZE - (dstva - va0);
     if(n > len)
       n = len;
