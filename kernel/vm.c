@@ -118,47 +118,52 @@ walkaddr(pagetable_t pagetable, uint64 va)
 }
 
 // 返回的是修改之后的物理地址;
-uint64
+void* 
 walkaddrcow(pagetable_t pagetable, uint64 va) 
 {
-  pte_t *pte;
-  uint64 pa;
-  char* mem;
-  if(va >= MAXVA)
-    return 0;
+  pte_t* pte = walk(pagetable, va, 0);
+   if(pte == 0) return 0;
 
-  pte = walk(pagetable, va, 0);
-  if(pte == 0)
-    return 0;
-  if((*pte & PTE_V) == 0)
-    return 0;
-  if((*pte & PTE_U) == 0)
-    return 0;
+ // get physical address
+   uint64 pa = PTE2PA(*pte);
 
-  pa = PTE2PA(*pte);
-  
-  if ((*pte & PTE_W) == 0) {
-    if ((*pte & PTE_COW) == 0) {
-      // 说明不是 COW 页;
-      return 0; // 直接报错，我们访问了只读页;
-    }
-    // 我们需要开辟新的地址;
-    if ((mem = kalloc())==0) {
-      return 0;
-    }
-    memmove(mem, (char*)pa, PGSIZE);
-    uint64 flags = (PTE_FLAGS(*pte) & (~PTE_COW)) | PTE_W;
-    uvmunmap(pagetable, PGROUNDDOWN(va), 1, 1); // 删除原来的映射;
+     
+   // if reference count == 1
+   if(get_ref_count(pa) == 1)
+   {
+      // writable
+     *pte |= PTE_W;
+     // clear PTE_COW
+     *pte &= (~PTE_COW);
 
-    if (mappages(pagetable, PGROUNDDOWN(va), PGSIZE, (uint64)mem, flags) != 0) {
-      kfree(mem); // 分配失败，释放新分配的内存;
-      return 0; // 分配失败;
-    }
+     return (void*) pa;
+   }
+ 
+   // if reference count > 1
+   // allocate a new page
+   char* mem = kalloc();
+   if(mem == 0)
+     return 0;
+   
+   *pte |= PTE_W;
 
-    return (uint64)mem; // 返回新分配的物理页地址;
-  } 
-  // 默认功能不能变;
-  return pa;
+   uint flags = PTE_FLAGS(*pte);
+
+   // copy 
+   memmove(mem, (char*)pa, PGSIZE);
+   // clear PTE_V, avoid a panic of remap
+   *pte &= (~PTE_V);
+   // building a mapper between virtual address and physical address 
+   if(mappages(pagetable, va, PGSIZE, (uint64)mem, flags) != 0)
+   {
+     *pte |= PTE_V;
+     kfree(mem);
+     return 0;
+   }
+
+   kfree((char*)PGROUNDDOWN(pa));
+
+   return (void*) mem;
 }
 
 
@@ -361,36 +366,26 @@ uvmcopy(pagetable_t old, pagetable_t new, uint64 sz)
     if((*pte & PTE_V) == 0)
       panic("uvmcopy: page not present");
     
+    pa = PTE2PA(*pte);
+    add_ref_count(pa);
+
     if (*pte & PTE_W) {
       // we need to do cow copy
       *pte &= ~PTE_W; // clear write bit
       *pte |= PTE_COW; // set COW bit
     }
-    
-    pa = PTE2PA(*pte);
+
     flags = PTE_FLAGS(*pte);
-    
+    // printf("1 va is %p \n",i);
     if (mappages(new, i, PGSIZE, (uint64)pa, flags) != 0) {
-      panic("uvmcopy: mappages failed");
-      uvmunmap(new, 0, i / PGSIZE, 1);
-      return -1;
+      goto err;
     }
-    
-    increase(pa); // increase reference count for the page
-    
-    // if((mem = kalloc()) == 0)
-    //   goto err;
-    // memmove(mem, (char*)pa, PGSIZE);
-    // if(mappages(new, i, PGSIZE, (uint64)mem, flags) != 0){
-    //   kfree(mem);
-    //   goto err;
-    // }
   }
   return 0;
 
-//  err:
-//   uvmunmap(new, 0, i / PGSIZE, 1);
-//   return -1;
+ err:
+  uvmunmap(new, 0, i / PGSIZE, 1);
+  return -1;
 }
 
 // mark a PTE invalid for user access.
@@ -413,33 +408,28 @@ int
 copyout(pagetable_t pagetable, uint64 dstva, char *src, uint64 len)
 {
   uint64 n, va0, pa0;
-  pte_t *pte;
+ 
+   while(len > 0){
+     va0 = PGROUNDDOWN(dstva);
+     pa0 = walkaddr(pagetable, va0);
+     if(pa0 == 0)
+       return -1;
+     n = PGSIZE - (dstva - va0);
+     if(n > len)
+       n = len;
+     if(is_cowpage(pagetable, va0) == 0) // pte is cowpage
+     {
+       // allocate a new physical page
+       if((pa0 = (uint64) walkaddrcow(pagetable, va0)) == 0)
+         return -1;
+     }
+     memmove((void *)(pa0 + (dstva - va0)), src, n);
 
-  while(len > 0){
-    va0 = PGROUNDDOWN(dstva);
-    if(va0 >= MAXVA)
-      return -1;
-    
-    pa0 = walkaddr(pagetable, va0);
-    if (pa0 == 0)
-      return -1;
-    pte = walk(pagetable, va0, 0);
-    if (*pte & PTE_COW) {
-      if ((pa0 = (uint64)walkaddrcow(pagetable, va0)) == 0) {
-        return -1; // COW failed
-      }
-    }
-    
-    n = PGSIZE - (dstva - va0);
-    if(n > len)
-      n = len;
-    memmove((void *)(pa0 + (dstva - va0)), src, n);
-
-    len -= n;
-    src += n;
-    dstva = va0 + PGSIZE;
-  }
-  return 0;
+     len -= n;
+     src += n;
+     dstva = va0 + PGSIZE;
+   }
+   return 0;
 }
 
 // Copy from user to kernel.

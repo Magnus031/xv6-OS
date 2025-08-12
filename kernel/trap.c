@@ -69,9 +69,9 @@ usertrap(void)
     // ok
   } else if(r_scause() == 0xF) {
     // 进行统一处理 COW 的页错误
-    if ((walkaddrcow(p->pagetable, r_stval())) == 0 ) {
-      panic("usertrap(): walkaddrcow failed");
-      exit(-1);
+    uint64 fault_va = r_stval();
+    if ( fault_va > p->sz ||is_cowpage(p->pagetable, fault_va) < 0|| (walkaddrcow(p->pagetable, PGROUNDDOWN(r_stval()))) == 0 ) {
+      p->killed = 1;
     }
   } else {
     printf("usertrap(): unexpected scause %p pid=%d\n", r_scause(), p->pid);
@@ -225,3 +225,9 @@ devintr()
   }
 }
 
+ // judge a cow page
+ int is_cowpage(pagetable_t pagetable, uint64 va)
+ {
+   pte_t* pte = walk(pagetable, va, 0);
+   return *pte & PTE_COW ? 0 : -1;
+ }
