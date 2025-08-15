@@ -59,6 +59,7 @@ def test_barrier():
     subprocess.run(['make', 'barrier'])
     result = subprocess.run(['./barrier', '2'], stdout=subprocess.PIPE)
     out = result.stdout.decode("utf-8")
+    print(out)
     if not re.match(r'^OK; passed$', out):
         raise AssertionError('Barrier failed')
 

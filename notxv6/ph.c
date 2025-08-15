@@ -17,6 +17,7 @@ struct entry *table[NBUCKET];
 int keys[NKEYS];
 int nthread = 1;
 
+pthread_mutex_t my_mutex;
 
 double
 now()
@@ -40,7 +41,6 @@ static
 void put(int key, int value)
 {
   int i = key % NBUCKET;
-
   // is the key already present?
   struct entry *e = 0;
   for (e = table[i]; e != 0; e = e->next) {
@@ -52,9 +52,10 @@ void put(int key, int value)
     e->value = value;
   } else {
     // the new is new.
+    pthread_mutex_lock(&my_mutex);
     insert(key, value, &table[i], table[i]);
+    pthread_mutex_unlock(&my_mutex);
   }
-
 }
 
 static struct entry*
@@ -75,7 +76,7 @@ static void *
 put_thread(void *xa)
 {
   int n = (int) (long) xa; // thread number
-  int b = NKEYS/nthread;
+  int b = NKEYS/nthread; // number of keys per thread
 
   for (int i = 0; i < b; i++) {
     put(keys[b*n + i], n);
@@ -110,18 +111,25 @@ main(int argc, char *argv[])
     fprintf(stderr, "Usage: %s nthreads\n", argv[0]);
     exit(-1);
   }
+  // get the number of threads from the command line
   nthread = atoi(argv[1]);
+  // a thread array;
   tha = malloc(sizeof(pthread_t) * nthread);
   srandom(0);
   assert(NKEYS % nthread == 0);
+  // initialization the key array
   for (int i = 0; i < NKEYS; i++) {
     keys[i] = random();
   }
+
+  // initialize the mutex;
+  pthread_mutex_init(&my_mutex, NULL);
 
   //
   // first the puts
   //
   t0 = now();
+  // initialize the threads;
   for(int i = 0; i < nthread; i++) {
     assert(pthread_create(&tha[i], NULL, put_thread, (void *) (long) i) == 0);
   }

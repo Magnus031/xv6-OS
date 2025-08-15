@@ -4,6 +4,7 @@
 #include <assert.h>
 #include <pthread.h>
 
+// static 与否的区别就是 是否 internal 和 external
 static int nthread = 1;
 static int round = 0;
 
@@ -30,7 +31,25 @@ barrier()
   // Block until all threads have called barrier() and
   // then increment bstate.round.
   //
-  
+  pthread_mutex_lock(&bstate.barrier_mutex);
+
+  bstate.nthread++;
+
+  int local_round = bstate.round;
+
+  if (bstate.nthread == nthread) {
+    // 负责叫醒其他的线程;
+    bstate.nthread = 0;
+    bstate.round++;
+    pthread_cond_broadcast(&bstate.barrier_cond);
+  } else {
+    while (local_round == bstate.round) {
+      // 等待其他线程到达 barrier
+      pthread_cond_wait(&bstate.barrier_cond, &bstate.barrier_mutex);
+    }
+  }
+
+  pthread_mutex_unlock(&bstate.barrier_mutex);
 }
 
 static void *
@@ -42,6 +61,7 @@ thread(void *xa)
 
   for (i = 0; i < 20000; i++) {
     int t = bstate.round;
+    // printf("thread %ld: round %d\n", n, t);
     assert (i == t);
     barrier();
     usleep(random() % 100);
@@ -62,6 +82,7 @@ main(int argc, char *argv[])
     fprintf(stderr, "%s: %s nthread\n", argv[0], argv[0]);
     exit(-1);
   }
+  // nthread 表示的是我们需要测试的线程数
   nthread = atoi(argv[1]);
   tha = malloc(sizeof(pthread_t) * nthread);
   srandom(0);
