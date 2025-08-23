@@ -134,6 +134,8 @@ runcmd(struct cmd *cmd)
 int
 getcmd(char *buf, int nbuf)
 {
+  // 从用户态写入 “$ ”
+  // 这里的 2 表示的是 
   write(2, "$ ", 2);
   memset(buf, 0, nbuf);
   gets(buf, nbuf);

@@ -55,13 +55,16 @@ struct {
 //
 // user write()s to the console go here.
 //
+// eg. ret = devsw[f->major].write(1, addr, n);
 int
 consolewrite(int user_src, uint64 src, int n)
 {
+  // user_src -> represents that from user space
   int i;
 
   for(i = 0; i < n; i++){
     char c;
+    // 因为有可能是从用户态写入，所以为了拿到，我们需要 copyin from user mode to kernel mode;
     if(either_copyin(&c, user_src, src+i, 1) == -1)
       break;
     uartputc(c);
@@ -136,7 +139,7 @@ void
 consoleintr(int c)
 {
   acquire(&cons.lock);
-
+  // 根据 `c` 的值来进行路由;
   switch(c){
   case C('P'):  // Print process list.
     procdump();
@@ -182,7 +185,7 @@ void
 consoleinit(void)
 {
   initlock(&cons.lock, "cons");
-
+  // driver;
   uartinit();
 
   // connect read and write system calls

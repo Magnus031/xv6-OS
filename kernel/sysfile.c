@@ -82,6 +82,7 @@ sys_read(void)
 uint64
 sys_write(void)
 {
+  // Linux 中的write都是以文件的形式进行写入操作的 
   struct file *f;
   int n;
   uint64 p;

@@ -15,7 +15,7 @@ int
 main(void)
 {
   int pid, wpid;
-
+  // 创建了一个console 设备
   if(open("console", O_RDWR) < 0){
     mknod("console", CONSOLE, 0);
     open("console", O_RDWR);

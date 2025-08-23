@@ -19,6 +19,7 @@
 
 // qemu puts UART registers here in physical memory.
 #define UART0 0x10000000L
+// The unique ID numbers for the UART and VirtIO interrupts;
 #define UART0_IRQ 10
 
 // virtio mmio interface

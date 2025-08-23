@@ -145,7 +145,7 @@ uartstart()
       // it will interrupt when it's ready for a new byte.
       return;
     }
-    
+    // 环形处理 buffer
     int c = uart_tx_buf[uart_tx_r % UART_TX_BUF_SIZE];
     uart_tx_r += 1;
     

@@ -650,6 +650,7 @@ either_copyin(void *dst, int user_src, uint64 src, uint64 len)
 {
   struct proc *p = myproc();
   if(user_src){
+    // from virtual address src in p's pagetable to copy len bytes to the dstination;
     return copyin(p->pagetable, dst, src, len);
   } else {
     memmove(dst, (char*)src, len);
